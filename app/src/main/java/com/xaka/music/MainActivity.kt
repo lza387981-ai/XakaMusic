@@ -159,10 +159,17 @@ private fun XakaMusicApp(controller: MediaController?) {
                             onPlay = {
                                 current = track
                                 controller?.apply {
-                                    setMediaItem(MediaItem.Builder().setUri(track.preview).setMediaMetadata(
-                                        MediaMetadata.Builder().setTitle(track.name).setArtist(track.artist).setArtworkUri(android.net.Uri.parse(track.artwork)).build()
-                                    ).build())
-                                    prepare(); play()
+                                    val queue = results.filter { it.preview.isNotBlank() }
+                                    val mediaItems = queue.map { item ->
+                                        MediaItem.Builder().setUri(item.preview).setMediaMetadata(
+                                            MediaMetadata.Builder().setTitle(item.name).setArtist(item.artist)
+                                                .setArtworkUri(android.net.Uri.parse(item.artwork)).build()
+                                        ).build()
+                                    }
+                                    setMediaItems(mediaItems)
+                                    seekToDefaultPosition(queue.indexOf(track).coerceAtLeast(0))
+                                    prepare()
+                                    play()
                                 }
                             })
                     }
