@@ -93,7 +93,7 @@ private fun XakaMusicApp(controller: MediaController?) {
 
     LaunchedEffect(favourites) { saveFavourites(preferences, favourites) }
 
-    DisposableEffect(controller) {
+    DisposableEffect(controller, results, favourites) {
         if (controller == null) return@DisposableEffect onDispose { }
         fun syncCurrent() {
             isPlaying = controller.isPlaying
