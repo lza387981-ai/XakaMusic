@@ -18,6 +18,8 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.*
@@ -215,13 +217,29 @@ private fun XakaMusicApp(controller: MediaController?) {
                         Text(track.artist, color = Muted, fontSize = 12.sp, maxLines = 1)
                         Text("Предпрослушивание", color = Purple, fontSize = 10.sp)
                     }
-                    IconButton(onClick = { controller?.seekToPreviousMediaItem() }) { Icon(Icons.Default.SkipPrevious, null) }
+                    IconButton(onClick = {
+                        controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled }
+                    }, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Default.Shuffle, null, tint = if (controller?.shuffleModeEnabled == true) Purple else Muted)
+                    }
+                    IconButton(onClick = { controller?.seekToPreviousMediaItem() }, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Default.SkipPrevious, null)
+                    }
                     IconButton(onClick = {
                         if (controller?.isPlaying == true) controller.pause() else controller?.play()
-                    }) {
-                        Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, null, tint = Purple)
+                    }, modifier = Modifier.size(40.dp).clip(CircleShape).background(Purple)) {
+                        Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, null, tint = Color.White)
                     }
-                    IconButton(onClick = { controller?.seekToNextMediaItem() }) { Icon(Icons.Default.SkipNext, null) }
+                    IconButton(onClick = { controller?.seekToNextMediaItem() }, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Default.SkipNext, null)
+                    }
+                    IconButton(onClick = {
+                        controller?.let {
+                            it.repeatMode = if (it.repeatMode == Player.REPEAT_MODE_ALL) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ALL
+                        }
+                    }, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Default.Repeat, null, tint = if (controller?.repeatMode == Player.REPEAT_MODE_ALL) Purple else Muted)
+                    }
                 }
             }
             Text("Превью предоставляются музыкальным каталогом iTunes.", color = Muted, fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp))
