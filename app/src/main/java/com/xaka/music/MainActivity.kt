@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.MoreExecutors
@@ -39,6 +40,7 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URLEncoder
@@ -77,14 +79,36 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun XakaMusicApp(controller: MediaController?) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val preferences = remember { context.getSharedPreferences("xakamusic", android.content.Context.MODE_PRIVATE) }
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<Track>>(emptyList()) }
-    var favourites by remember { mutableStateOf(setOf<Long>()) }
+    var favourites by remember { mutableStateOf(loadFavourites(preferences)) }
     var current by remember { mutableStateOf<Track?>(null) }
+    var isPlaying by remember { mutableStateOf(controller?.isPlaying == true) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var showFavourites by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(favourites) { saveFavourites(preferences, favourites) }
+
+    DisposableEffect(controller) {
+        if (controller == null) return@DisposableEffect onDispose { }
+        fun syncCurrent() {
+            isPlaying = controller.isPlaying
+            val id = controller.currentMediaItem?.mediaId?.toLongOrNull()
+            if (id != null) current = (results + favourites.values).firstOrNull { it.id == id } ?: current
+        }
+        val listener = object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { syncCurrent() }
+            override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
+            override fun onPlaybackStateChanged(playbackState: Int) { syncCurrent() }
+        }
+        controller.addListener(listener)
+        syncCurrent()
+        onDispose { controller.removeListener(listener) }
+    }
 
     MaterialTheme(colorScheme = darkColorScheme(
         primary = Purple, background = Deep, surface = Panel,
@@ -146,7 +170,7 @@ private fun XakaMusicApp(controller: MediaController?) {
 
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 12.dp), color = Purple)
             if (error.isNotEmpty()) Text(error, color = Color(0xFFFF9B9B), modifier = Modifier.padding(top = 12.dp))
-            val shown = if (showFavourites) results.filter { it.id in favourites } else results
+            val shown = if (showFavourites) favourites.values.toList() else results
             if (showFavourites && shown.isEmpty()) {
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                     Text("Пока здесь пусто — добавь треки в избранное.", color = Muted)
@@ -154,14 +178,17 @@ private fun XakaMusicApp(controller: MediaController?) {
             } else {
                 LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(top = 14.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(shown, key = { it.id }) { track ->
-                        TrackRow(track, favourites.contains(track.id),
-                            onFavourite = { favourites = if (track.id in favourites) favourites - track.id else favourites + track.id },
+                        TrackRow(track, favourites.containsKey(track.id),
+                            onFavourite = {
+                                favourites = if (track.id in favourites) favourites - track.id
+                                else favourites + (track.id to track)
+                            },
                             onPlay = {
                                 current = track
                                 controller?.apply {
-                                    val queue = results.filter { it.preview.isNotBlank() }
+                                    val queue = (if (showFavourites) shown else results).filter { it.preview.isNotBlank() }
                                     val mediaItems = queue.map { item ->
-                                        MediaItem.Builder().setUri(item.preview).setMediaMetadata(
+                                        MediaItem.Builder().setMediaId(item.id.toString()).setUri(item.preview).setMediaMetadata(
                                             MediaMetadata.Builder().setTitle(item.name).setArtist(item.artist)
                                                 .setArtworkUri(android.net.Uri.parse(item.artwork)).build()
                                         ).build()
@@ -189,8 +216,10 @@ private fun XakaMusicApp(controller: MediaController?) {
                         Text("Предпрослушивание", color = Purple, fontSize = 10.sp)
                     }
                     IconButton(onClick = { controller?.seekToPreviousMediaItem() }) { Icon(Icons.Default.SkipPrevious, null) }
-                    IconButton(onClick = { if (controller?.isPlaying == true) controller?.pause() else controller?.play() }) {
-                        Icon(if (controller?.isPlaying == true) Icons.Default.Pause else Icons.Default.PlayArrow, null, tint = Purple)
+                    IconButton(onClick = {
+                        if (controller?.isPlaying == true) controller.pause() else controller?.play()
+                    }) {
+                        Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, null, tint = Purple)
                     }
                     IconButton(onClick = { controller?.seekToNextMediaItem() }) { Icon(Icons.Default.SkipNext, null) }
                 }
@@ -198,6 +227,34 @@ private fun XakaMusicApp(controller: MediaController?) {
             Text("Превью предоставляются музыкальным каталогом iTunes.", color = Muted, fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp))
         }
     }
+}
+
+private fun loadFavourites(preferences: android.content.SharedPreferences): Map<Long, Track> {
+    val raw = preferences.getString("favourites", "[]") ?: "[]"
+    return try {
+        val array = JSONArray(raw)
+        buildMap {
+            for (i in 0 until array.length()) {
+                val item = array.getJSONObject(i)
+                val track = Track(
+                    id = item.getLong("id"), name = item.getString("name"),
+                    artist = item.getString("artist"), album = item.optString("album"),
+                    artwork = item.optString("artwork"), preview = item.optString("preview")
+                )
+                put(track.id, track)
+            }
+        }
+    } catch (_: Exception) { emptyMap() }
+}
+
+private fun saveFavourites(preferences: android.content.SharedPreferences, favourites: Map<Long, Track>) {
+    val array = JSONArray()
+    favourites.values.forEach { track ->
+        array.put(JSONObject().put("id", track.id).put("name", track.name)
+            .put("artist", track.artist).put("album", track.album)
+            .put("artwork", track.artwork).put("preview", track.preview))
+    }
+    preferences.edit().putString("favourites", array.toString()).apply()
 }
 
 @Composable
